@@ -1,0 +1,42 @@
+{% extends 'main/base.html' %}
+
+{% block title %}Мои заказы — ShopName{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+    <p class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</p>
+    <h1>Мои заказы<span class="accent">.</span></h1>
+    <p>История ваших покупок и текущие статусы заказов.</p>
+</header>
+
+{% if orders %}
+    <div style="display: flex; flex-direction: column; gap: 20px;">
+        {% for order in orders %}
+        <article class="info-card">
+            <div style="display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--line-light); padding-bottom: 14px;">
+                <div>
+                    <span class="card-number" style="margin-bottom: 4px;">ЗАКАЗ №{{ order.id }}</span>
+                    <p style="font-size: 13px; color: var(--muted);">от {{ order.created_at|date:"d.m.Y H:i" }}</p>
+                </div>
+                <span class="availability"><span></span> {{ order.get_status_display }}</span>
+            </div>
+            <ul style="display: flex; flex-direction: column; gap: 8px;">
+                {% for item in order.items.all %}
+                <li style="display: flex; justify-content: space-between; font-size: 14px;">
+                    <span>{{ item.product.name }} × {{ item.quantity }} шт.</span>
+                    <strong>{{ item.total_price }} ₽</strong>
+                </li>
+                {% endfor %}
+            </ul>
+        </article>
+        {% endfor %}
+    </div>
+{% else %}
+    <div class="empty-state">
+        <span class="empty-symbol" aria-hidden="true">+</span>
+        <h2>У вас пока нет заказов</h2>
+        <p>Выберите нужные товары в каталоге и оформите первый заказ.</p>
+        <a class="button" href="{% url 'catalog' %}">Перейти в каталог →</a>
+    </div>
+{% endif %}
+{% endblock %}

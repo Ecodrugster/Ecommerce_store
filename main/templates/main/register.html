@@ -1,0 +1,23 @@
+{% extends "main/base.html" %}
+
+{% block title %}Регистрация — ShopName{% endblock %}
+
+{% block content %}
+<div class="auth-wrapper">
+    <div class="auth-card">
+        <p class="eyebrow">НОВЫЙ ПОЛЬЗОВАТЕЛЬ</p>
+        <h1>Создать аккаунт</h1>
+        <p class="auth-subtitle">Заполните поля ниже, чтобы создать личный кабинет в магазине.</p>
+        
+        <form class="auth-form form" method="post">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <button type="submit" class="button auth-submit">Зарегистрироваться →</button>
+        </form>
+        
+        <div class="auth-footer">
+            <p>Уже есть аккаунт? <a href="{% url 'login' %}">Войти</a></p>
+        </div>
+    </div>
+</div>
+{% endblock %}

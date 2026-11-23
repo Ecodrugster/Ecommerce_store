@@ -2,6 +2,8 @@ from decimal import Decimal
 from django.db import transaction
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
+from django.contrib.auth.decorators import login_required
+from .models import Order
 
 from main.models import Product
 from .forms import OrderForm
@@ -80,7 +82,6 @@ def create_order(request):
     form = OrderForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         with transaction.atomic():
-            # Load current prices and availability again when the order is submitted.
             product_ids = [item['product'].id for item in items]
             current_products = {
                 product.id: product
@@ -90,7 +91,10 @@ def create_order(request):
             }
             if len(current_products) != len(product_ids):
                 return redirect('cart_detail')
-            order = form.save()
+            order = form.save(commit=False)
+            if request.user.is_authenticated:
+                order.user = request.user
+            order.save()
             for item in items:
                 product = current_products[item['product'].id]
                 OrderItem.objects.create(
@@ -106,3 +110,13 @@ def create_order(request):
         'form': form, 'items': items, 'total_price': total_price,
         'total_quantity': total_quantity,
     })
+
+@login_required
+def my_orders(request):
+    orders = Order.objects.filter(user=request.user)
+
+    context = {
+        'orders': orders,
+    }
+    
+    return render(request, 'order/my_orders.html', context)

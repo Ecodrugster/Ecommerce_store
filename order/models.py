@@ -1,5 +1,6 @@
 ﻿from django.db import models
 from main.models import Product
+from django.conf import settings
 
 class Order(models.Model):
     class Status(models.TextChoices):
@@ -11,7 +12,7 @@ class Order(models.Model):
         PICKUP = 'pickup', 'Самовывоз'
         DELIVERY = 'delivery', 'Доставка'
 
-
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, verbose_name='Пользователь')
     user_name = models.CharField(max_length=50, verbose_name='Имя')
     phone_number = models.CharField(max_length=30, verbose_name='Телефон')
     address = models.CharField(max_length=100, verbose_name='Адрес')
@@ -38,9 +39,16 @@ class OrderItem(models.Model):
     def __str__(self):
         return f'{self.product.name} — {self.quantity} шт.'
 
+    @property
+    def total_price(self):
+        return self.price * self.quantity
+
     class Meta:
         verbose_name = 'Позиция заказа'
         verbose_name_plural = 'Позиции заказа'
+
+
+
 
     
 
