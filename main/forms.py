@@ -3,8 +3,6 @@ from .models import Review
 
 
 class ReviewForm(forms.ModelForm):
-    """Форма добавления отзыва к товару."""
-
     class Meta:
         model = Review
         fields = ['author', 'rating', 'text']
