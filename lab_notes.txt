@@ -1,0 +1,195 @@
+Лабораторная работа: перенос магазина в PostgreSQL и аналитика продаж
+
+1. Модели проекта и исходное состояние (SQLite)
+
+Модели разнесены по двум приложениям:
+- main: Category (name, slug), Product (category, name, slug, image, price, description, available, created, update), Review
+- order: Order (status: new / processing / completed / cancelled), OrderItem (order с related_name='items', product, price, quantity)
+
+У Product.category параметр related_name не задан, поэтому в annotate/Count/Avg используется product, а при обратном доступе и в prefetch_related — product_set.
+Код завершённого заказа: completed (Order.Status.COMPLETED). Для контрольного примера с отменённым заказом в Order.Status добавлен статус cancelled (миграция order/migrations/0006_alter_order_status.py).
+
+Количество записей в SQLite до переноса:
+- Category: 2
+- Product: 4
+- Order: 8
+- OrderItem: 9
+
+Выгрузка сделана командой:
+python -X utf8 manage.py dumpdata --natural-foreign --exclude contenttypes --exclude auth.permission --exclude sessions --output data.json
+В data.json выгрузилось 42 объекта (включая 4 товара, например pk=1, name='1', price='1111110.96').
+
+
+2. Подключение к PostgreSQL
+
+Сервер: PostgreSQL 16.15, локально 127.0.0.1:5432.
+Роль: shop_user (LOGIN, без прав суперпользователя).
+База данных: shop_db (владелец — shop_user).
+
+Проверка подключения из Django (connection.cursor):
+SELECT current_database(), current_user, version();
+Результат: ('shop_db', 'shop_user', 'PostgreSQL 16.15 ...')
+
+
+3. Миграции, перенос данных и сверка
+
+В sqlmigrate main 0001 создаются таблицы main_category и main_product (CREATE TABLE "main_category" ..., CREATE TABLE "main_product" ...).
+После python manage.py migrate все миграции отмечены [X].
+Загрузка: python -X utf8 manage.py loaddata data.json -> Installed 42 object(s) from 1 fixture(s).
+
+Количество записей сразу после переноса (до добавления тестовых данных):
+- Category: 2 (совпадает с SQLite)
+- Product: 4 (совпадает с SQLite)
+- Order: 8 (совпадает с SQLite)
+- OrderItem: 9 (совпадает с SQLite)
+
+Сверка запроса (товары дороже 10 000 по убыванию цены):
+SQL:
+SELECT name, price FROM main_product WHERE price > 10000 ORDER BY price DESC;
+Результат: [('1', 1111110.96), ('Micro', 14000.00), ('2', 11212.00)]
+
+ORM:
+Product.objects.filter(price__gt=10000).order_by("-price").values("name", "price")
+Результат: [{'name': '1', 'price': Decimal('1111110.96')}, {'name': 'Micro', 'price': Decimal('14000.00')}, {'name': '2', 'price': Decimal('11212.00')}]
+Результаты SQL и ORM полностью совпали.
+
+Добавлены учебные данные для следующих этапов:
+- пустая категория «Аксессуары» (slug: aksessuary) — всего 3 категории;
+- товары «Кабель ЛР» (500.00 ₽) и «Чехол ЛР» (800.00 ₽) в категории «Гаджеты» — всего 6 товаров;
+- заказ №2 переведён в статус processing;
+- заказ А (№9, completed): 2 × Кабель ЛР (500 ₽) + 1 × Чехол ЛР (800 ₽) = 1800.00 ₽;
+- заказ Б (№10, cancelled): 3 × Кабель ЛР (500 ₽) = 1500.00 ₽.
+Итого после наполнения: Category — 3, Product — 6, Order — 10, OrderItem — 12.
+
+
+4. Поиск с Q и расчёт суммы позиции с F
+
+В main/views.py (ProductListView.get_queryset) добавлен поиск по трём полям через Q:
+Q(name__icontains=search) | Q(description__icontains=search) | Q(category__name__icontains=search)
+Также сохранена фильтрация по категории и добавлен диапазон цены (min_price / max_price).
+
+Проверка поиска на /catalog/:
+- search=Одежда (слово есть только в названии категории) -> 1 товар ('1', 1111110.96 ₽)
+- search=силиконовый (слово из описания) -> 1 товар ('Чехол ЛР', 800.00 ₽)
+- search= (пустая строка) -> все 5 доступных товаров (товар '3' имеет available=False)
+- search=неттакогослова999 -> 0 товаров, показывается сообщение «Товары не найдены»
+- search=ЛР&min_price=600&max_price=1000 -> 1 товар ('Чехол ЛР', 800.00 ₽), поиск и диапазон цены работают вместе.
+
+Расчёт суммы позиции через F:
+lines = OrderItem.objects.annotate(line_total=F("price") * F("quantity"))
+Строки заказа А (order_id=9):
+- Кабель ЛР: 500.00 * 2 = 1000.00 ₽
+- Чехол ЛР: 800.00 * 1 = 800.00 ₽
+
+Почему берётся цена из OrderItem, а не из Product:
+В OrderItem.price фиксируется цена товара именно в момент оформления заказа. Если позже цена товара в каталоге (Product.price) изменится, сумма уже оформленных и завершённых заказов не должна «поплыть» задним числом.
+
+
+5. Показатели магазина и проверка влияния статуса
+
+Показатели всего каталога (aggregate):
+stats = Product.objects.aggregate(
+    total=Count("id"),
+    average=Avg("price"),
+    cheapest=Min("price"),
+    highest=Max("price"),
+)
+Результат:
+- total: 6
+- average: 189604.33 ₽
+- cheapest: 3.00 ₽ (товар '3')
+- highest: 1111110.96 ₽ (товар '1')
+
+Отдельный запрос в Shell — товары дороже 50 000 ₽:
+Product.objects.filter(price__gt=50000).count() -> 1
+
+Сверка минимума и максимума сортировкой:
+Product.objects.order_by("price").values_list("name", "price")
+[('3', 3.00), ('Кабель ЛР', 500.00), ('Чехол ЛР', 800.00), ('2', 11212.00), ('Micro', 14000.00), ('1', 1111110.96)]
+Минимум (3.00) и максимум (1111110.96) совпадают.
+
+Сумма завершённых заказов (DONE = "completed"):
+- До добавления заказов А и Б: 0 ₽
+- После добавления А (completed) и Б (cancelled): 1800.00 ₽
+- Временно перевели заказ Б в completed: 3300.00 ₽ (прирост ровно +1500.00 ₽)
+- Вернули заказ Б обратно в cancelled: снова 1800.00 ₽
+
+Чем отличаются количество строк заказа, количество купленных единиц и количество самих заказов (на примере заказа А):
+- Количество заказов: 1 (сам заказ А, одна запись в таблице Order).
+- Количество строк заказа (позиций): 2 (две записи в OrderItem: одна для «Кабель ЛР», вторая для «Чехол ЛР»).
+- Количество купленных единиц товара: 3 (сумма quantity: 2 кабеля + 1 чехол).
+
+
+6. Группировка по категориям, статусам и топ-5 товаров
+
+Статистика категорий (annotate с product / product__price):
+- Гаджеты: 5 товаров, мин. 3.00 ₽, средняя 5303.00 ₽, макс. 14000.00 ₽
+- Одежда: 1 товар, мин. 1111110.96 ₽, средняя 1111110.96 ₽, макс. 1111110.96 ₽
+- Аксессуары: 0 товаров, мин. None, средняя None, макс. None (в шаблоне выводится «—»)
+
+Отдельный запрос в Shell — категории, где больше 2 товаров:
+categories.filter(product_count__gt=2) -> [('Гаджеты', 5)]
+
+Группировка заказов по статусам:
+statuses = Order.objects.values("status").annotate(total=Count("id")).order_by("-total")
+Результат: [{'status': 'new', 'total': 7}, {'status': 'completed', 'total': 1}, {'status': 'processing', 'total': 1}, {'status': 'cancelled', 'total': 1}]
+Сумма по статусам: 7 + 1 + 1 + 1 = 10, совпадает с Order.objects.count() = 10.
+SQL (из statuses.query):
+SELECT "order_order"."status" AS "status", COUNT("order_order"."id") AS "total" FROM "order_order" GROUP BY 1 ORDER BY 2 DESC
+
+Топ-5 продаваемых товаров:
+popular = (
+    OrderItem.objects.filter(order__status="completed")
+    .values("product_id", "product__name")
+    .annotate(total_sold=Sum("quantity"))
+    .order_by("-total_sold", "product_id")[:5]
+)
+Результат:
+1. Кабель ЛР — 2 шт.
+2. Чехол ЛР — 1 шт.
+Отменённый заказ Б (3 × Кабель ЛР) в рейтинг не попал. Используется Sum("quantity"), потому что Count посчитал бы число строк заказа, а не реальное количество проданных штук (у «Кабеля ЛР» одна строка с quantity=2 — Count дал бы 1 вместо 2).
+
+
+7. Замеры SQL-запросов и оптимизация
+
+Измерения при DEBUG=True на свежих QuerySet (6 товаров, 3 категории):
+1. Товары с категориями без оптимизации: 7 SQL-запросов (1 запрос за товарами + 6 отдельных запросов к main_category).
+2. Товары с select_related("category"): 1 SQL-запрос с INNER JOIN:
+   SELECT ... FROM "main_product" INNER JOIN "main_category" ON ("main_product"."category_id" = "main_category"."id") WHERE "main_product"."category_id" IS NOT NULL ORDER BY "main_product"."name" ASC
+3. Категории с товарами без оптимизации (cat.product_set.all()): 4 SQL-запроса (1 за категориями + 3 за товарами каждой категории).
+4. Категории с prefetch_related("product_set"): 2 SQL-запроса (1 — все категории, 2 — товары с WHERE "main_product"."category_id" IN (3, 2, 1)).
+
+Где применена оптимизация в проекте:
+- main/views.py, ProductListView.get_queryset() и product_detail(): добавлен .select_related("category"), так как в шаблоне каталога и карточки выводится product.category.name.
+- order/views.py, my_orders(): добавлен .prefetch_related("items__product"), так как в order/templates/order/my_orders.html для каждого заказа выводятся все его позиции и названия товаров.
+
+
+8. Проверка страницы /statistics/
+
+Страница подключена по маршруту /statistics/ (main/urls.py), представление main/views.py::statistics защищено декоратором @staff_member_required, ссылка в меню base.html видна только при user.is_staff.
+
+Результаты проверок:
+1. Под сотрудником (admin, is_staff=True): HTTP 200, отображаются все общие показатели, таблица категорий (для пустой категории «Аксессуары» стоят прочерки «—»), таблица статусов и нумерованный список топ-5.
+2. Под обычным пользователем (Max, is_staff=False): HTTP 302 -> /admin/login/?next=/statistics/ (доступ закрыт).
+3. Под гостем (без авторизации): HTTP 302 -> /admin/login/?next=/statistics/ (доступ закрыт).
+4. При смене статуса заказа Б на completed на странице /statistics/ сумма продаж обновилась с 1800,00 ₽ до 3300,00 ₽, а «Кабель ЛР» в топ-5 — с 2 шт. до 5 шт. После возврата статуса в cancelled значения вернулись к 1800,00 ₽ и 2 шт.
+
+
+9. Проверка отката транзакции (transaction.atomic)
+
+Эксперимент на первом товаре (Product pk=1, name='1'):
+- Цена до блока atomic: 1111110.96
+- Цена внутри блока после update(price=F("price") + 100) и refresh_from_db(): 1111210.96
+- Возникло исключение ValueError("Учебный откат") за пределами блока -> транзакция откатилась.
+- Цена после блока и refresh_from_db(): 1111110.96 (вернулась к исходной).
+
+Какие операции оформления заказа нужно объединять в одну транзакцию:
+В order/views.py (функция create_order) в один блок with transaction.atomic(): объединены проверка актуальности и блокировка выбранных товаров (Product.objects.select_for_update()), сохранение самого заказа (order.save()) и создание всех его позиций (OrderItem.objects.create(...)). Если при создании одной из позиций произойдёт ошибка, база откатит и сам Order, чтобы в таблице не остался пустой или неполный заказ.
+
+
+Краткие заметки к устным вопросам:
+- Почему migrate не перенёс товары? migrate создаёт и обновляет только структуру таблиц (схему БД) по файлам миграций; сами записи переносятся отдельно через dumpdata и loaddata.
+- Чем отличается aggregate от annotate? aggregate сворачивает весь QuerySet в один итоговый словарь, а annotate добавляет вычисляемое поле к каждой записи выборки, после чего можно дальше фильтровать и сортировать.
+- Почему в рейтинге используется Sum? Потому что один заказ может содержать несколько единиц одного товара (quantity > 1); Sum("quantity") считает реальное число проданных штук, а Count посчитал бы только количество строк в заказах.
+- Когда подходит select_related? Для связей «один к одному» и ForeignKey (многие к одному), когда связанный объект один и его удобно подтянуть одним SQL-запросом через JOIN.
+- Зачем после отката вызывать refresh_from_db()? Откат транзакции возвращает старое значение в базе данных, но Python-объект item в памяти всё ещё хранит обновлённое значение (1111210.96), пока мы явно не перечитаем его из БД.

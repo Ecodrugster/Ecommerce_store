@@ -1,4 +1,4 @@
-﻿from django.db import models
+from django.db import models
 from main.models import Product
 from django.conf import settings
 
@@ -7,6 +7,7 @@ class Order(models.Model):
         NEW = 'new', 'Новый'
         PROCESSING = 'processing', 'В процессе'
         COMPLETED = 'completed', 'Завершен'
+        CANCELLED = 'cancelled', 'Отменен'
 
     class DeliveryMethod(models.TextChoices):
         PICKUP = 'pickup', 'Самовывоз'

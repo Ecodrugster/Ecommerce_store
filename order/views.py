@@ -113,7 +113,7 @@ def create_order(request):
 
 @login_required
 def my_orders(request):
-    orders = Order.objects.filter(user=request.user)
+    orders = Order.objects.filter(user=request.user).prefetch_related('items__product')
 
     context = {
         'orders': orders,

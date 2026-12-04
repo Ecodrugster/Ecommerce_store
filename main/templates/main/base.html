@@ -19,6 +19,9 @@
                 <a href="{% url 'catalog' %}" {% if request.resolver_match.url_name == 'catalog' or request.resolver_match.url_name == 'main' %}aria-current="page"{% endif %}>Каталог</a>
                 <a href="{% url 'about' %}" {% if request.resolver_match.url_name == 'about' %}aria-current="page"{% endif %}>О нас</a>
                 <a href="{% url 'contacts' %}" {% if request.resolver_match.url_name == 'contacts' %}aria-current="page"{% endif %}>Контакты</a>
+                {% if user.is_staff %}
+                    <a href="{% url 'statistics' %}" {% if request.resolver_match.url_name == 'statistics' %}aria-current="page"{% endif %}>Статистика</a>
+                {% endif %}
             </nav>
             <div class="header-actions">
                 <div class="user-greeting">

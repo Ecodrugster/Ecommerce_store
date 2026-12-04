@@ -1,0 +1,136 @@
+{% extends "main/base.html" %}
+
+{% block title %}Статистика магазина — ShopName{% endblock %}
+
+{% block content %}
+<header class="page-heading">
+    <p class="eyebrow">АНАЛИТИКА</p>
+    <h1>Статистика магазина<span class="accent">.</span></h1>
+    <p>Основные показатели каталога, заказов и завершённых продаж.</p>
+</header>
+
+<section class="stats-section">
+    <h2>Общие показатели</h2>
+    <div class="stats-grid">
+        <article class="stat-card stat-card-accent">
+            <span class="stat-label">Сумма завершённых заказов</span>
+            <strong class="stat-value">{{ sales.total|floatformat:2 }} ₽</strong>
+        </article>
+        <article class="stat-card">
+            <span class="stat-label">Категорий</span>
+            <strong class="stat-value">{{ category_count }}</strong>
+        </article>
+        <article class="stat-card">
+            <span class="stat-label">Товаров в каталоге</span>
+            <strong class="stat-value">{{ stats.total }}</strong>
+        </article>
+        <article class="stat-card">
+            <span class="stat-label">Заказов всего</span>
+            <strong class="stat-value">{{ order_count }}</strong>
+        </article>
+        <article class="stat-card">
+            <span class="stat-label">Товаров дороже 50 000 ₽</span>
+            <strong class="stat-value">{{ expensive_count }}</strong>
+        </article>
+        <article class="stat-card">
+            <span class="stat-label">Минимальная цена</span>
+            <strong class="stat-value">
+                {% if stats.cheapest != None %}{{ stats.cheapest|floatformat:2 }} ₽{% else %}—{% endif %}
+            </strong>
+        </article>
+        <article class="stat-card">
+            <span class="stat-label">Средняя цена</span>
+            <strong class="stat-value">
+                {% if stats.average != None %}{{ stats.average|floatformat:2 }} ₽{% else %}—{% endif %}
+            </strong>
+        </article>
+        <article class="stat-card">
+            <span class="stat-label">Максимальная цена</span>
+            <strong class="stat-value">
+                {% if stats.highest != None %}{{ stats.highest|floatformat:2 }} ₽{% else %}—{% endif %}
+            </strong>
+        </article>
+    </div>
+</section>
+
+<section class="stats-section">
+    <h2>Показатели по категориям</h2>
+    <div class="table-card">
+        <table class="stats-table">
+            <thead>
+                <tr>
+                    <th>Категория</th>
+                    <th>Товаров</th>
+                    <th>Мин. цена</th>
+                    <th>Средняя цена</th>
+                    <th>Макс. цена</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for category in categories %}
+                <tr>
+                    <td><strong>{{ category.name }}</strong></td>
+                    <td>{{ category.product_count }}</td>
+                    <td>{% if category.min_price != None %}{{ category.min_price|floatformat:2 }} ₽{% else %}—{% endif %}</td>
+                    <td>{% if category.average_price != None %}{{ category.average_price|floatformat:2 }} ₽{% else %}—{% endif %}</td>
+                    <td>{% if category.max_price != None %}{{ category.max_price|floatformat:2 }} ₽{% else %}—{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5" class="muted">Категорий пока нет</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<div class="stats-two-col">
+    <section class="stats-section">
+        <h2>Заказы по статусам</h2>
+        <div class="table-card">
+            <table class="stats-table">
+                <thead>
+                    <tr>
+                        <th>Статус</th>
+                        <th>Количество заказов</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in statuses %}
+                    <tr>
+                        <td>
+                            <span class="status-pill">{{ row.label }}</span>
+                            <span class="status-code">{{ row.status }}</span>
+                        </td>
+                        <td><strong>{{ row.total }}</strong></td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="2" class="muted">Заказов пока нет</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="stats-section">
+        <h2>Топ-5 продаваемых товаров</h2>
+        <div class="info-card">
+            <ol class="popular-list">
+                {% for item in popular %}
+                <li>
+                    <div class="popular-row">
+                        <span class="popular-name">{{ item.product__name }}</span>
+                        <strong class="popular-qty">{{ item.total_sold }} шт.</strong>
+                    </div>
+                </li>
+                {% empty %}
+                <li class="popular-empty muted">Завершённых продаж пока нет.</li>
+                {% endfor %}
+            </ol>
+        </div>
+    </section>
+</div>
+{% endblock %}
